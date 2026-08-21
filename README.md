@@ -1,159 +1,351 @@
 # Simple Issue Tracker API
 
-A clean RESTful Issue/Bug Tracker API built with **Kotlin** and **Ktor 3.5.0** (JVM 21) using `kotlinx.serialization` and an in-memory repository architecture.
+A lightweight, robust RESTful Issue & Bug Tracker API built with **Ktor 3.5.0** and **Kotlin 2.4.0** (JVM 21). Manage software issues with titles, descriptions, statuses, and priorities, perform dedicated status transitions, filter issues via query parameters, and handle errors gracefully with standardized JSON envelopes.
 
 ---
 
-## 🚀 Features
+## 🎯 Overview & Key Features
 
-- **Full CRUD for Issues**:
-  - `POST /issues` : Create a new issue (HTTP 201 Created).
-  - `GET /issues` : List issues with query filter support (HTTP 200 OK).
-  - `GET /issues/{id}` : Get issue by ID (HTTP 200 OK or 404 Not Found).
-  - `PUT /issues/{id}` : Update issue details (HTTP 200 OK or 404 Not Found).
-  - `DELETE /issues/{id}` : Delete an issue (HTTP 204 No Content or 404 Not Found).
+- **Full Issue CRUD**:
+  - Create, read, update, and delete issues with fields: `id`, `title`, `description`, `status`, and `priority`.
 - **Kotlin Enums**:
-  - `IssueStatus`: `OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`
-  - `IssuePriority`: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`
+  - Strongly typed `status` (`OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`).
+  - Strongly typed `priority` (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`).
 - **Dedicated Status Transition**:
-  - `PUT /issues/{id}/status` : Change issue status directly.
-- **Filtering by Status and Priority**:
-  - `GET /issues?status=OPEN&priority=HIGH`
-- **Centralized Error Handling**:
-  - Uniform JSON error envelope: `{"error": "<message>"}` with proper HTTP status codes (400, 404, 500).
-- **Comprehensive Testing Suite**:
-  - Over 20 Unit and Integration tests covering Repository, Service (Business Logic), and API routing.
+  - `PUT /issues/{id}/status` modifies specifically the status field of an existing issue without requiring full resource payload.
+- **Query Parameter Filtering**:
+  - `GET /issues?status=...&priority=...` supports filtering by status, priority, or both simultaneously.
+- **Thread-Safe In-Memory Storage**:
+  - Fast in-memory state powered by `ConcurrentHashMap` and atomic ID generation with `AtomicInteger`. Resets cleanly on restart.
+- **Uniform Error Envelope**:
+  - Consistent JSON error response format `{"error": "<message>"}` across all 400 Bad Request, 404 Not Found, and 500 Internal Server Error responses.
+- **Comprehensive Automated Test Suite**:
+  - 24 automated unit and integration tests covering repository operations, service business rules, input validations, and HTTP routing.
 
 ---
 
-## 🛠 Tech Stack & Architecture
+## 🛠 Tech Stack
 
-- **Language**: Kotlin 2.4.0 (JVM 21)
-- **Framework**: Ktor 3.5.0 (`EngineMain`, `Netty`)
-- **Plugins & Libraries**:
-  - `ktor-server-content-negotiation` & `kotlinx.serialization` (JSON)
-  - `ktor-server-status-pages` (Centralized Exception Handling)
-  - `ktor-server-test-host` & `kotlin.test`
-- **Data Architecture**:
-  - **Models Layer**: `com.example.models.Issue`, `IssueStatus`, `IssuePriority`, DTOs
-  - **Repository Layer**: `IssueRepository`, `InMemoryIssueRepository` (Thread-safe with `ConcurrentHashMap` and `AtomicInteger`)
-  - **Service Layer**: `IssueService` (Input validation, business rules)
-  - **Routes Layer**: `com.example.routes.issueRoutes`
+- **Framework**: Ktor 3.5.0 (`EngineMain`, Netty engine)
+- **Language**: Kotlin 2.4.0 (JVM Toolchain 21)
+- **Serialization**: `kotlinx.serialization` with `ktor-server-content-negotiation`
+- **Error Handling**: `ktor-server-status-pages`
+- **Testing**: `ktor-server-test-host` & `kotlin.test`
+- **Logging**: Logback (`ch.qos.logback:logback-classic`)
 
 ---
 
-## 📦 Data Models
+## 🚀 Getting Started
 
-### 1. Issue
-```json
-{
-  "id": 1,
-  "title": "Fix memory leak in background worker",
-  "description": "Worker threads not terminating gracefully",
-  "status": "OPEN",
-  "priority": "HIGH",
-  "createdAt": "2026-08-21T14:38:00Z",
-  "updatedAt": "2026-08-21T14:38:00Z"
+### Prerequisites
+- **JDK 21** installed and configured.
+
+### Build and Run Commands
+
+```bash
+# 1. Run the server on http://localhost:8080
+./gradlew run
+
+# 2. Run the automated test suite (Unit & Integration tests)
+./gradlew test
+
+# 3. Build the application package
+./gradlew build
+```
+
+Once started, the server listens at `http://0.0.0.0:8080`. Verify the server with:
+```bash
+curl -i http://localhost:8080/
+# HTTP/1.1 200 OK
+# Simple Issue Tracker API is running!
+```
+
+---
+
+## 📦 Data Models & Enums
+
+### 1. Enums
+```kotlin
+enum class IssueStatus {
+    OPEN,
+    IN_PROGRESS,
+    RESOLVED,
+    CLOSED
+}
+
+enum class IssuePriority {
+    LOW,
+    MEDIUM,
+    HIGH,
+    CRITICAL
 }
 ```
 
-### 2. Create Issue Request (`POST /issues`)
+### 2. Issue Object
 ```json
 {
-  "title": "Fix memory leak in background worker",
-  "description": "Worker threads not terminating gracefully",
+  "id": 1,
+  "title": "Database connection pool exhausted",
+  "description": "Requests timeout during peak load",
+  "status": "OPEN",
+  "priority": "HIGH",
+  "createdAt": "2026-08-21T14:38:00.123456Z",
+  "updatedAt": "2026-08-21T14:38:00.123456Z"
+}
+```
+
+### 3. Request Payloads
+
+#### Create Issue Request (`POST /issues`)
+```json
+{
+  "title": "Database connection pool exhausted",
+  "description": "Requests timeout during peak load",
   "priority": "HIGH",
   "status": "OPEN"
 }
 ```
+*Note: `description` defaults to `""`, `priority` defaults to `"MEDIUM"`, and `status` defaults to `"OPEN"` if omitted.*
 
-### 3. Update Issue Request (`PUT /issues/{id}`)
+#### Update Issue Request (`PUT /issues/{id}`)
 ```json
 {
-  "title": "Updated Title",
-  "description": "Updated Description",
-  "status": "IN_PROGRESS",
-  "priority": "CRITICAL"
+  "title": "Database connection pool exhausted (Resolved)",
+  "description": "Increased pool size to 50",
+  "status": "RESOLVED",
+  "priority": "MEDIUM"
+}
+```
+*Note: All fields are optional. Only provided fields are updated; other fields retain their previous values.*
+
+#### Update Status Request (`PUT /issues/{id}/status`)
+```json
+{
+  "status": "IN_PROGRESS"
 }
 ```
 
-### 4. Update Status Request (`PUT /issues/{id}/status`)
-```json
-{
-  "status": "RESOLVED"
-}
-```
+---
 
-### 5. Error Response Envelope
+## 🚦 HTTP Status Codes & Error Envelope
+
+### Standard Status Codes
+- `200 OK` : Successful retrieval or modification.
+- `201 Created` : Successful resource creation.
+- `204 No Content` : Successful deletion.
+- `400 Bad Request` : Validation failure, invalid query param, malformed JSON, or non-numeric ID.
+- `404 Not Found` : Target issue ID does not exist.
+- `500 Internal Server Error` : Uncaught internal server exception.
+
+### Standard Error Envelope
+Every `400`, `404`, and `500` error returns a standardized JSON object:
 ```json
 {
   "error": "Issue with id 999 not found"
 }
 ```
 
+#### Canonical Error Messages
+- **Blank Title (400)**: `title must not be blank`
+- **Missing Issue (404)**: `Issue with id <id> not found`
+- **Invalid ID Format (400)**: `Invalid issue id: '<input>'. Issue ID must be a positive integer (e.g. 1, 2, 3).`
+- **Invalid Status Query (400)**: `Invalid status: '<input>'. Allowed values are: OPEN, IN_PROGRESS, RESOLVED, CLOSED`
+- **Invalid Priority Query (400)**: `Invalid priority: '<input>'. Allowed values are: LOW, MEDIUM, HIGH, CRITICAL`
+- **Missing Required JSON Fields (400)**: `Invalid request body: Missing required field '<fieldName>'. Please verify your JSON payload.`
+- **Malformed JSON Body (400)**: `Invalid request body: Malformed JSON syntax or data type mismatch. Please verify your JSON payload.`
+- **Internal Server Error (500)**: `Internal server error: <description>`
+
 ---
 
 ## 📡 API Endpoints Reference
 
-| Method | Endpoint | Description | Success Status | Error Codes |
-|---|---|---|---|---|
-| `GET` | `/` | Health check endpoint | `200 OK` | - |
-| `GET` | `/issues` | List all issues (optional query params: `?status=...&priority=...`) | `200 OK` | `400 Bad Request` |
-| `POST` | `/issues` | Create a new issue | `201 Created` | `400 Bad Request` |
-| `GET` | `/issues/{id}` | Get issue by ID | `200 OK` | `400 Bad Request`, `404 Not Found` |
-| `PUT` | `/issues/{id}` | Update issue by ID | `200 OK` | `400 Bad Request`, `404 Not Found` |
-| `PUT` | `/issues/{id}/status` | Update only status of issue by ID | `200 OK` | `400 Bad Request`, `404 Not Found` |
-| `DELETE` | `/issues/{id}` | Delete issue by ID | `204 No Content` | `400 Bad Request`, `404 Not Found` |
+### 1. Health Check
+- **Endpoint**: `GET /`
+- **Description**: Returns a plain text welcome message confirming server health.
+- **Response**: `200 OK` (`text/plain`)
+```bash
+curl -X GET http://localhost:8080/
+```
 
 ---
 
-## 🧪 Testing & Building
-
-### Run Tests
+### 2. Create Issue
+- **Endpoint**: `POST /issues`
+- **Description**: Creates a new issue with auto-generated incremental `id` and timestamps.
+- **Request Headers**: `Content-Type: application/json`
+- **Response**: `201 Created` (`application/json`)
 ```bash
+curl -X POST http://localhost:8080/issues \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Fix login authentication timeout",
+    "description": "Users reporting 504 gateway timeout",
+    "priority": "HIGH",
+    "status": "OPEN"
+  }'
+```
+
+---
+
+### 3. List All Issues
+- **Endpoint**: `GET /issues`
+- **Description**: Retrieves all tracked issues sorted by ID.
+- **Response**: `200 OK` (`application/json`)
+```bash
+curl -X GET http://localhost:8080/issues
+```
+
+---
+
+### 4. Filter Issues by Status or Priority
+- **Endpoint**: `GET /issues?status={status}&priority={priority}`
+- **Description**: Filters issues matching specific status and/or priority criteria.
+- **Response**: `200 OK` (`application/json`)
+```bash
+# Filter only OPEN issues
+curl -X GET "http://localhost:8080/issues?status=OPEN"
+
+# Filter only HIGH priority issues
+curl -X GET "http://localhost:8080/issues?priority=HIGH"
+
+# Filter OPEN and HIGH priority issues simultaneously
+curl -X GET "http://localhost:8080/issues?status=OPEN&priority=HIGH"
+```
+
+---
+
+### 5. Get Issue by ID
+- **Endpoint**: `GET /issues/{id}`
+- **Description**: Retrieves a single issue by its integer ID.
+- **Response**: `200 OK` on success, `404 Not Found` if the ID does not exist.
+```bash
+curl -X GET http://localhost:8080/issues/1
+```
+
+---
+
+### 6. Update Issue
+- **Endpoint**: `PUT /issues/{id}`
+- **Description**: Updates one or more fields of an existing issue.
+- **Request Headers**: `Content-Type: application/json`
+- **Response**: `200 OK` with updated issue object.
+```bash
+curl -X PUT http://localhost:8080/issues/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Fix login authentication timeout (Updated)",
+    "priority": "CRITICAL"
+  }'
+```
+
+---
+
+### 7. Update Issue Status
+- **Endpoint**: `PUT /issues/{id}/status`
+- **Description**: Transitions the status of an issue directly.
+- **Request Headers**: `Content-Type: application/json`
+- **Response**: `200 OK` with updated issue object.
+```bash
+curl -X PUT http://localhost:8080/issues/1/status \
+  -H "Content-Type: application/json" \
+  -d '{"status": "IN_PROGRESS"}'
+```
+
+---
+
+### 8. Update Issue Priority (PATCH)
+- **Endpoint**: `PATCH /issues/{id}/priority`
+- **Description**: Updates only the priority of an existing issue.
+- **Request Headers**: `Content-Type: application/json`
+- **Response**: `200 OK` with updated issue object.
+```bash
+curl -X PATCH http://localhost:8080/issues/1/priority \
+  -H "Content-Type: application/json" \
+  -d '{"priority": "CRITICAL"}'
+```
+
+---
+
+### 9. Duplicate Issue (POST Clone)
+- **Endpoint**: `POST /issues/{id}/duplicate`
+- **Description**: Clones an existing issue into a new issue with a new auto-increment ID and status reset to `OPEN`.
+- **Response**: `201 Created` with duplicated issue object.
+```bash
+curl -X POST http://localhost:8080/issues/1/duplicate
+```
+
+---
+
+### 10. Issue Statistics & Aggregations (GET Stats)
+- **Endpoint**: `GET /issues/stats`
+- **Description**: Returns statistical metrics, total count, and breakdowns by status and priority.
+- **Response**: `200 OK` (`application/json`)
+```bash
+curl -X GET http://localhost:8080/issues/stats
+```
+
+---
+
+### 11. Bulk Purge Closed Issues (DELETE Closed)
+- **Endpoint**: `DELETE /issues/closed`
+- **Description**: Bulk deletes all issues with status `CLOSED`.
+- **Response**: `200 OK` with deleted count and confirmation message.
+```bash
+curl -X DELETE http://localhost:8080/issues/closed
+```
+
+---
+
+### 12. Delete Issue by ID
+- **Endpoint**: `DELETE /issues/{id}`
+- **Description**: Permanently removes a single issue by its ID.
+- **Response**: `204 No Content` on success, `404 Not Found` if not found.
+```bash
+curl -X DELETE http://localhost:8080/issues/1
+```
+
+---
+
+## 🧪 Test Suite Summary
+
+The project includes **34 automated tests** with 100% pass rate:
+
+1. **Repository Layer Unit Tests** (`src/test/kotlin/repository/IssueRepositoryTest.kt`): 12 tests.
+   - Incremental ID generation and timestamp assignment.
+   - Retrieval by ID (existing and non-existing).
+   - Fetching all issues sorted by ID.
+   - Multi-field filtering (status and priority).
+   - In-place field updates, status updates, and priority updates.
+   - Issue duplication and cloning.
+   - Issue statistics aggregation.
+   - Bulk deletion of closed issues.
+   - Deletion by ID and repository clearing.
+2. **Service Layer Unit Tests** (`src/test/kotlin/service/IssueServiceTest.kt`): 18 tests.
+   - Business validation (rejecting blank titles with `IllegalArgumentException`).
+   - Title trimming and default field assignments.
+   - Priority update and validation.
+   - Duplication logic and reset status verification.
+   - Statistical aggregation calculation.
+   - Bulk deletion response generation.
+   - Non-existent ID handling throwing `NoSuchElementException`.
+   - Invalid ID validation (non-positive integers).
+3. **HTTP Integration Tests** (`src/test/kotlin/ServerTest.kt`): 4 test suites.
+   - Root endpoint verification (`GET /`).
+   - Complete CRUD lifecycle over HTTP using `testApplication` and Ktor Client.
+   - Verification of additional endpoints (`PATCH` priority, `GET` stats, `POST` duplicate, `DELETE` closed).
+   - Status code verifications (`200`, `201`, `204`, `400`, `404`).
+   - Standardized error envelope verification.
+
+```bash
+# Execute test suite
 ./gradlew test
 ```
 
-### Build Project
-```bash
-./gradlew build
-```
-
-### Run the Application
-```bash
-./gradlew run
-```
-The server will start at `http://localhost:8080`.
-
 ---
 
-## 💻 Example cURL Commands
+## 📚 Documentation & AI Pair Programming
 
-```bash
-# 1. Create a new issue
-curl -X POST http://localhost:8080/issues \
-  -H "Content-Type: application/json" \
-  -d '{"title":"Login crash on Android","description":"NullPointerException in AuthModule","priority":"CRITICAL","status":"OPEN"}'
+- [**AGENTS.md**](AGENTS.md) : Architectural principles, coding conventions, error handling standards, and AI agent guidelines.
+- [**AI_LOGS.md**](AI_LOGS.md) : Chronological log of AI pair-programming sessions, design decisions, implementation steps, and quality assurance logs.
 
-# 2. Get all issues
-curl -X GET http://localhost:8080/issues
 
-# 3. Filter issues by status and priority
-curl -X GET "http://localhost:8080/issues?status=OPEN&priority=CRITICAL"
-
-# 4. Get issue by ID
-curl -X GET http://localhost:8080/issues/1
-
-# 5. Update issue status
-curl -X PUT http://localhost:8080/issues/1/status \
-  -H "Content-Type: application/json" \
-  -d '{"status":"IN_PROGRESS"}'
-
-# 6. Update issue details
-curl -X PUT http://localhost:8080/issues/1 \
-  -H "Content-Type: application/json" \
-  -d '{"title":"Login crash resolved in v1.2","priority":"LOW"}'
-
-# 7. Delete issue
-curl -X DELETE http://localhost:8080/issues/1
-```

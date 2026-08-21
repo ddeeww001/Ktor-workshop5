@@ -1,17 +1,21 @@
 package com.example
 
+import com.example.models.BulkDeleteResponse
 import com.example.models.CreateIssueRequest
 import com.example.models.ErrorResponse
 import com.example.models.Issue
 import com.example.models.IssuePriority
+import com.example.models.IssueStatsResponse
 import com.example.models.IssueStatus
 import com.example.models.UpdateIssueRequest
+import com.example.models.UpdatePriorityRequest
 import com.example.models.UpdateStatusRequest
 import com.example.repository.InMemoryIssueRepository
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -149,6 +153,79 @@ class ServerTest {
     }
 
     @Test
+    fun `test additional endpoints PATCH priority, GET stats, POST duplicate, DELETE closed`() = testApplication {
+        val repo = InMemoryIssueRepository()
+        application {
+            configureSerialization()
+            configureStatusPages()
+            configureRouting(repo)
+        }
+
+        val client = createClient {
+            install(ContentNegotiation) {
+                json()
+            }
+        }
+
+        // 1. Create an issue
+        val createResp = client.post("/issues") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateIssueRequest(
+                    title = "Payment gateway error",
+                    description = "Card verification failing",
+                    priority = IssuePriority.LOW,
+                    status = IssueStatus.OPEN
+                )
+            )
+        }
+        assertEquals(HttpStatusCode.Created, createResp.status)
+        val created = createResp.body<Issue>()
+
+        // 2. PATCH /issues/{id}/priority
+        val patchResp = client.patch("/issues/${created.id}/priority") {
+            contentType(ContentType.Application.Json)
+            setBody(UpdatePriorityRequest(priority = IssuePriority.CRITICAL))
+        }
+        assertEquals(HttpStatusCode.OK, patchResp.status)
+        val patched = patchResp.body<Issue>()
+        assertEquals(IssuePriority.CRITICAL, patched.priority)
+
+        // 3. POST /issues/{id}/duplicate
+        val dupResp = client.post("/issues/${created.id}/duplicate")
+        assertEquals(HttpStatusCode.Created, dupResp.status)
+        val duplicated = dupResp.body<Issue>()
+        assertEquals(2, duplicated.id)
+        assertEquals("Copy of Payment gateway error", duplicated.title)
+        assertEquals(IssuePriority.CRITICAL, duplicated.priority)
+
+        // Close issue 1
+        client.put("/issues/1/status") {
+            contentType(ContentType.Application.Json)
+            setBody(UpdateStatusRequest(status = IssueStatus.CLOSED))
+        }
+
+        // 4. GET /issues/stats
+        val statsResp = client.get("/issues/stats")
+        assertEquals(HttpStatusCode.OK, statsResp.status)
+        val stats = statsResp.body<IssueStatsResponse>()
+        assertEquals(2, stats.totalIssues)
+        assertEquals(1, stats.byStatus[IssueStatus.CLOSED])
+        assertEquals(1, stats.byStatus[IssueStatus.OPEN])
+
+        // 5. DELETE /issues/closed
+        val deleteClosedResp = client.delete("/issues/closed")
+        assertEquals(HttpStatusCode.OK, deleteClosedResp.status)
+        val bulkDelete = deleteClosedResp.body<BulkDeleteResponse>()
+        assertEquals(1, bulkDelete.deletedCount)
+
+        // Verify issue 1 is gone, issue 2 remains
+        val remaining = client.get("/issues").body<List<Issue>>()
+        assertEquals(1, remaining.size)
+        assertEquals(2, remaining[0].id)
+    }
+
+    @Test
     fun `test error handling for invalid input and not found`() = testApplication {
         application {
             configureSerialization()
@@ -181,7 +258,7 @@ class ServerTest {
         val invalidIdResp = client.get("/issues/abc")
         assertEquals(HttpStatusCode.BadRequest, invalidIdResp.status)
         val invalidIdError = invalidIdResp.body<ErrorResponse>()
-        assertEquals("Invalid issue id: 'abc'", invalidIdError.error)
+        assertTrue(invalidIdError.error.contains("Invalid issue id: 'abc'"))
 
         // Invalid filter query parameter
         val invalidFilterResp = client.get("/issues?status=UNKNOWN_STATUS")

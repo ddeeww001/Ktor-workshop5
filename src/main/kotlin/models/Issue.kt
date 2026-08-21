@@ -51,6 +51,24 @@ data class UpdateStatusRequest(
 )
 
 @Serializable
+data class UpdatePriorityRequest(
+    val priority: IssuePriority
+)
+
+@Serializable
+data class IssueStatsResponse(
+    val totalIssues: Int,
+    val byStatus: Map<IssueStatus, Int>,
+    val byPriority: Map<IssuePriority, Int>
+)
+
+@Serializable
+data class BulkDeleteResponse(
+    val deletedCount: Int,
+    val message: String
+)
+
+@Serializable
 data class ErrorResponse(
     val error: String
 )

@@ -3,6 +3,7 @@ package com.example.repository
 import com.example.models.CreateIssueRequest
 import com.example.models.Issue
 import com.example.models.IssuePriority
+import com.example.models.IssueStatsResponse
 import com.example.models.IssueStatus
 import com.example.models.UpdateIssueRequest
 import java.time.Instant
@@ -15,6 +16,10 @@ interface IssueRepository {
     fun create(request: CreateIssueRequest): Issue
     fun update(id: Int, request: UpdateIssueRequest): Issue?
     fun updateStatus(id: Int, status: IssueStatus): Issue?
+    fun updatePriority(id: Int, priority: IssuePriority): Issue?
+    fun getStats(): IssueStatsResponse
+    fun duplicate(id: Int): Issue?
+    fun deleteClosed(): Int
     fun delete(id: Int): Boolean
     fun clear()
 }
@@ -71,6 +76,56 @@ class InMemoryIssueRepository : IssueRepository {
                 updatedAt = Instant.now().toString()
             )
         }
+    }
+
+    override fun updatePriority(id: Int, priority: IssuePriority): Issue? {
+        return issues.computeIfPresent(id) { _, existing ->
+            existing.copy(
+                priority = priority,
+                updatedAt = Instant.now().toString()
+            )
+        }
+    }
+
+    override fun getStats(): IssueStatsResponse {
+        val all = issues.values.toList()
+        val byStatus = IssueStatus.entries.associateWith { s -> all.count { it.status == s } }
+        val byPriority = IssuePriority.entries.associateWith { p -> all.count { it.priority == p } }
+        return IssueStatsResponse(
+            totalIssues = all.size,
+            byStatus = byStatus,
+            byPriority = byPriority
+        )
+    }
+
+    override fun duplicate(id: Int): Issue? {
+        val existing = issues[id] ?: return null
+        val newId = idCounter.incrementAndGet()
+        val now = Instant.now().toString()
+        val duplicated = Issue(
+            id = newId,
+            title = "Copy of ${existing.title}",
+            description = existing.description,
+            status = IssueStatus.OPEN,
+            priority = existing.priority,
+            createdAt = now,
+            updatedAt = now
+        )
+        issues[newId] = duplicated
+        return duplicated
+    }
+
+    override fun deleteClosed(): Int {
+        var count = 0
+        val closedIds = issues.values
+            .filter { it.status == IssueStatus.CLOSED }
+            .map { it.id }
+        for (id in closedIds) {
+            if (issues.remove(id) != null) {
+                count++
+            }
+        }
+        return count
     }
 
     override fun delete(id: Int): Boolean {

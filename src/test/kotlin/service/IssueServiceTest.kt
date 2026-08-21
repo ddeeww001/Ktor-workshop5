@@ -66,7 +66,7 @@ class IssueServiceTest {
         val ex = assertFailsWith<IllegalArgumentException> {
             service.getIssueById(0)
         }
-        assertEquals("Invalid issue id: 0", ex.message)
+        assertTrue(ex.message!!.contains("Invalid issue id: '0'"))
     }
 
     @Test
@@ -118,6 +118,73 @@ class IssueServiceTest {
             service.updateStatus(999, IssueStatus.CLOSED)
         }
         assertEquals("Issue with id 999 not found", ex.message)
+    }
+
+    @Test
+    fun `test updatePriority changes priority successfully`() {
+        val created = service.createIssue(CreateIssueRequest(title = "Priority test", priority = IssuePriority.LOW))
+        val updated = service.updatePriority(created.id, IssuePriority.CRITICAL)
+
+        assertEquals(IssuePriority.CRITICAL, updated.priority)
+    }
+
+    @Test
+    fun `test updatePriority throws NoSuchElementException when not found`() {
+        val ex = assertFailsWith<NoSuchElementException> {
+            service.updatePriority(999, IssuePriority.HIGH)
+        }
+        assertEquals("Issue with id 999 not found", ex.message)
+    }
+
+    @Test
+    fun `test duplicateIssue creates a copy with new id and reset status`() {
+        val created = service.createIssue(
+            CreateIssueRequest(
+                title = "Original Bug",
+                description = "Steps to reproduce",
+                priority = IssuePriority.CRITICAL,
+                status = IssueStatus.RESOLVED
+            )
+        )
+        val duplicate = service.duplicateIssue(created.id)
+
+        assertEquals(2, duplicate.id)
+        assertEquals("Copy of Original Bug", duplicate.title)
+        assertEquals("Steps to reproduce", duplicate.description)
+        assertEquals(IssueStatus.OPEN, duplicate.status)
+        assertEquals(IssuePriority.CRITICAL, duplicate.priority)
+    }
+
+    @Test
+    fun `test duplicateIssue throws NoSuchElementException when not found`() {
+        val ex = assertFailsWith<NoSuchElementException> {
+            service.duplicateIssue(999)
+        }
+        assertEquals("Issue with id 999 not found", ex.message)
+    }
+
+    @Test
+    fun `test getStats returns correct aggregations`() {
+        service.createIssue(CreateIssueRequest(title = "1", status = IssueStatus.OPEN, priority = IssuePriority.HIGH))
+        service.createIssue(CreateIssueRequest(title = "2", status = IssueStatus.IN_PROGRESS, priority = IssuePriority.LOW))
+
+        val stats = service.getStats()
+        assertEquals(2, stats.totalIssues)
+        assertEquals(1, stats.byStatus[IssueStatus.OPEN])
+        assertEquals(1, stats.byStatus[IssueStatus.IN_PROGRESS])
+        assertEquals(1, stats.byPriority[IssuePriority.HIGH])
+        assertEquals(1, stats.byPriority[IssuePriority.LOW])
+    }
+
+    @Test
+    fun `test deleteClosedIssues deletes only closed items`() {
+        service.createIssue(CreateIssueRequest(title = "1", status = IssueStatus.OPEN))
+        service.createIssue(CreateIssueRequest(title = "2", status = IssueStatus.CLOSED))
+
+        val response = service.deleteClosedIssues()
+        assertEquals(1, response.deletedCount)
+        assertEquals("Successfully deleted 1 closed issue(s).", response.message)
+        assertEquals(1, service.getIssues().size)
     }
 
     @Test
