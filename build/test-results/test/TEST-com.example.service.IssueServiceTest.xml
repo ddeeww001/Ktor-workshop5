@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.service.IssueServiceTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-08-21T14:44:00.260Z" hostname="MSI" time="0.004">
+  <properties/>
+  <testcase name="test getIssues with filtering options" classname="com.example.service.IssueServiceTest" time="0.001"/>
+  <testcase name="test updateIssue throws NoSuchElementException when issue not found" classname="com.example.service.IssueServiceTest" time="0.001"/>
+  <testcase name="test createIssue with blank title throws IllegalArgumentException" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test updateIssue with valid data updates successfully" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test updateStatus throws NoSuchElementException when issue not found" classname="com.example.service.IssueServiceTest" time="0.001"/>
+  <testcase name="test createIssue trims title and saves to repository" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test getIssueById throws NoSuchElementException when not found" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test getIssueById returns existing issue" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test getIssueById throws IllegalArgumentException for invalid id" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test deleteIssue throws NoSuchElementException when issue not found" classname="com.example.service.IssueServiceTest" time="0.001"/>
+  <testcase name="test deleteIssue removes issue" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test updateIssue with blank title throws IllegalArgumentException" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <testcase name="test updateStatus changes status successfully" classname="com.example.service.IssueServiceTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
