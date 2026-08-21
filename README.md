@@ -159,7 +159,23 @@ Every `400`, `404`, and `500` error returns a standardized JSON object:
 
 ## 📡 API Endpoints Reference
 
-### 1. Health Check
+| Method | Endpoint | Description | Request Body / Params | Success Status | Error Codes |
+|:---:|---|---|---|:---:|:---:|
+| `GET` | `/` | Health check endpoint | None | `200 OK` | - |
+| `POST` | `/issues` | Create a new issue | `CreateIssueRequest` JSON | `201 Created` | `400 Bad Request` |
+| `GET` | `/issues` | List all issues (optional filtering) | `?status=...&priority=...` | `200 OK` | `400 Bad Request` |
+| `GET` | `/issues/stats` | Summary statistics & metrics | None | `200 OK` | - |
+| `GET` | `/issues/{id}` | Get single issue by ID | Path Param `{id}` | `200 OK` | `400 Bad Request`, `404 Not Found` |
+| `PUT` | `/issues/{id}` | Update issue details | `UpdateIssueRequest` JSON | `200 OK` | `400 Bad Request`, `404 Not Found` |
+| `PUT` | `/issues/{id}/status` | Update only issue status | `UpdateStatusRequest` JSON | `200 OK` | `400 Bad Request`, `404 Not Found` |
+| `PATCH` | `/issues/{id}/priority` | Update only issue priority | `UpdatePriorityRequest` JSON | `200 OK` | `400 Bad Request`, `404 Not Found` |
+| `POST` | `/issues/{id}/duplicate` | Clone an existing issue | Path Param `{id}` | `201 Created` | `400 Bad Request`, `404 Not Found` |
+| `DELETE` | `/issues/closed` | Bulk purge all closed issues | None | `200 OK` | - |
+| `DELETE` | `/issues/{id}` | Delete single issue by ID | Path Param `{id}` | `204 No Content` | `400 Bad Request`, `404 Not Found` |
+
+---
+
+### Detailed Endpoint Specifications & cURL Examples
 - **Endpoint**: `GET /`
 - **Description**: Returns a plain text welcome message confirming server health.
 - **Response**: `200 OK` (`text/plain`)
