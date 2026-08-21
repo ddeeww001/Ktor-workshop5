@@ -1,0 +1,8 @@
+# Exclude Gradle wrapper and build scripts from GitHub Language Statistics
+gradlew linguist-vendored=true
+gradlew.bat linguist-vendored=true
+gradle/wrapper/* linguist-vendored=true
+*.md linguist-documentation=true
+*.yaml linguist-documentation=true
+*.xml linguist-documentation=true
+*.toml linguist-documentation=true
