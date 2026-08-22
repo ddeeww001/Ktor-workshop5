@@ -90,7 +90,7 @@ When AI agents work on this repository, they must follow these operational rules
    - Always analyze requirements and research codebase impact before modifying source files.
    - Propose an implementation plan before executing major changes.
 2. **Automated Verification**:
-   - Run `./gradlew test` after every modification to verify that all 34 unit and integration tests pass without regression.
+   - Run `./gradlew test` after every modification to verify that all 57 unit and integration tests pass without regression.
 3. **No Unapproved Side Effects**:
    - Do not add untracked build artifacts or temporary files to Git.
    - Maintain clean documentation in `README.md`, `AGENTS.md`, and `AI_LOGS.md`.

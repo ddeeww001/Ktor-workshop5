@@ -11,6 +11,7 @@ import com.example.models.UpdateIssueRequest
 import com.example.models.UpdatePriorityRequest
 import com.example.models.UpdateStatusRequest
 import com.example.repository.InMemoryIssueRepository
+import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.delete
@@ -24,47 +25,42 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlin.test.*
 
 class ServerTest {
 
-    @Test
-    fun `test root endpoint returns welcome message`() = testApplication {
+    private fun ApplicationTestBuilder.setupTestApp(repository: InMemoryIssueRepository = InMemoryIssueRepository()): Pair<HttpClient, InMemoryIssueRepository> {
         application {
             configureSerialization()
             configureStatusPages()
-            configureRouting()
+            configureRouting(repository)
         }
+        val client = createClient {
+            install(ContentNegotiation) {
+                json()
+            }
+        }
+        return Pair(client, repository)
+    }
 
+    // ==========================================
+    // Positive Tests (Happy Path)
+    // ==========================================
+
+    @Test
+    fun `test root endpoint returns 200 OK and welcome text`() = testApplication {
+        val (client, _) = setupTestApp()
         val response = client.get("/")
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("Simple Issue Tracker API is running!", response.bodyAsText())
     }
 
     @Test
-    fun `test full CRUD and filtering lifecycle for issues`() = testApplication {
-        val repo = InMemoryIssueRepository()
-        application {
-            configureSerialization()
-            configureStatusPages()
-            configureRouting(repo)
-        }
-
-        val client = createClient {
-            install(ContentNegotiation) {
-                json()
-            }
-        }
-
-        // 1. Initially empty
-        val initialGet = client.get("/issues")
-        assertEquals(HttpStatusCode.OK, initialGet.status)
-        val initialList = initialGet.body<List<Issue>>()
-        assertTrue(initialList.isEmpty())
-
-        // 2. Create Issue 1
-        val createResp1 = client.post("/issues") {
+    fun `test create issue with valid payload returns 201 Created`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.post("/issues") {
             contentType(ContentType.Application.Json)
             setBody(
                 CreateIssueRequest(
@@ -75,195 +71,305 @@ class ServerTest {
                 )
             )
         }
-        assertEquals(HttpStatusCode.Created, createResp1.status)
-        val issue1 = createResp1.body<Issue>()
-        assertEquals(1, issue1.id)
-        assertEquals("Database Connection Timeout", issue1.title)
-        assertEquals(IssuePriority.CRITICAL, issue1.priority)
-        assertEquals(IssueStatus.OPEN, issue1.status)
+        assertEquals(HttpStatusCode.Created, response.status)
+        val created = response.body<Issue>()
+        assertEquals(1, created.id)
+        assertEquals("Database Connection Timeout", created.title)
+        assertEquals(IssuePriority.CRITICAL, created.priority)
+        assertEquals(IssueStatus.OPEN, created.status)
+        assertNotNull(created.createdAt)
+    }
 
-        // 3. Create Issue 2
-        val createResp2 = client.post("/issues") {
-            contentType(ContentType.Application.Json)
-            setBody(
-                CreateIssueRequest(
-                    title = "Typo in header",
-                    description = "Change Home to Homepage",
-                    priority = IssuePriority.LOW,
-                    status = IssueStatus.OPEN
-                )
-            )
-        }
-        assertEquals(HttpStatusCode.Created, createResp2.status)
-        val issue2 = createResp2.body<Issue>()
-        assertEquals(2, issue2.id)
+    @Test
+    fun `test get all issues returns 200 OK with list`() = testApplication {
+        val (client, repo) = setupTestApp()
+        repo.create(CreateIssueRequest(title = "Bug 1"))
+        repo.create(CreateIssueRequest(title = "Bug 2"))
 
-        // 4. Get by ID
-        val getByIdResp = client.get("/issues/1")
-        assertEquals(HttpStatusCode.OK, getByIdResp.status)
-        val fetched1 = getByIdResp.body<Issue>()
-        assertEquals(issue1.id, fetched1.id)
-        assertEquals("Database Connection Timeout", fetched1.title)
+        val response = client.get("/issues")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val issues = response.body<List<Issue>>()
+        assertEquals(2, issues.size)
+    }
 
-        // 5. Update status
-        val updateStatusResp = client.put("/issues/1/status") {
-            contentType(ContentType.Application.Json)
-            setBody(UpdateStatusRequest(status = IssueStatus.IN_PROGRESS))
-        }
-        assertEquals(HttpStatusCode.OK, updateStatusResp.status)
-        val statusUpdated = updateStatusResp.body<Issue>()
-        assertEquals(IssueStatus.IN_PROGRESS, statusUpdated.status)
+    @Test
+    fun `test get issue by existing ID returns 200 OK`() = testApplication {
+        val (client, repo) = setupTestApp()
+        val created = repo.create(CreateIssueRequest(title = "Crash on startup"))
 
-        // 6. Update fields
-        val updateResp = client.put("/issues/2") {
+        val response = client.get("/issues/${created.id}")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val fetched = response.body<Issue>()
+        assertEquals(created.id, fetched.id)
+        assertEquals("Crash on startup", fetched.title)
+    }
+
+    @Test
+    fun `test update issue details returns 200 OK`() = testApplication {
+        val (client, repo) = setupTestApp()
+        val created = repo.create(CreateIssueRequest(title = "Initial Title"))
+
+        val response = client.put("/issues/${created.id}") {
             contentType(ContentType.Application.Json)
             setBody(
                 UpdateIssueRequest(
-                    title = "Fixed Typo in header",
-                    priority = IssuePriority.MEDIUM
+                    title = "Resolved Title",
+                    description = "Added null checks",
+                    priority = IssuePriority.LOW,
+                    status = IssueStatus.RESOLVED
                 )
             )
         }
-        assertEquals(HttpStatusCode.OK, updateResp.status)
-        val updated2 = updateResp.body<Issue>()
-        assertEquals("Fixed Typo in header", updated2.title)
-        assertEquals(IssuePriority.MEDIUM, updated2.priority)
-
-        // 7. Filter issues by status
-        val filterStatusResp = client.get("/issues?status=IN_PROGRESS")
-        assertEquals(HttpStatusCode.OK, filterStatusResp.status)
-        val inProgressList = filterStatusResp.body<List<Issue>>()
-        assertEquals(1, inProgressList.size)
-        assertEquals(1, inProgressList[0].id)
-
-        // 8. Filter issues by priority
-        val filterPriorityResp = client.get("/issues?priority=MEDIUM")
-        assertEquals(HttpStatusCode.OK, filterPriorityResp.status)
-        val mediumList = filterPriorityResp.body<List<Issue>>()
-        assertEquals(1, mediumList.size)
-        assertEquals(2, mediumList[0].id)
-
-        // 9. Delete Issue 1
-        val deleteResp = client.delete("/issues/1")
-        assertEquals(HttpStatusCode.NoContent, deleteResp.status)
-
-        // 10. Verify Issue 1 deleted
-        val getDeletedResp = client.get("/issues/1")
-        assertEquals(HttpStatusCode.NotFound, getDeletedResp.status)
+        assertEquals(HttpStatusCode.OK, response.status)
+        val updated = response.body<Issue>()
+        assertEquals("Resolved Title", updated.title)
+        assertEquals(IssueStatus.RESOLVED, updated.status)
+        assertEquals(IssuePriority.LOW, updated.priority)
     }
 
     @Test
-    fun `test additional endpoints PATCH priority, GET stats, POST duplicate, DELETE closed`() = testApplication {
-        val repo = InMemoryIssueRepository()
-        application {
-            configureSerialization()
-            configureStatusPages()
-            configureRouting(repo)
-        }
+    fun `test update issue status PUT returns 200 OK`() = testApplication {
+        val (client, repo) = setupTestApp()
+        val created = repo.create(CreateIssueRequest(title = "Status Bug", status = IssueStatus.OPEN))
 
-        val client = createClient {
-            install(ContentNegotiation) {
-                json()
-            }
-        }
-
-        // 1. Create an issue
-        val createResp = client.post("/issues") {
+        val response = client.put("/issues/${created.id}/status") {
             contentType(ContentType.Application.Json)
-            setBody(
-                CreateIssueRequest(
-                    title = "Payment gateway error",
-                    description = "Card verification failing",
-                    priority = IssuePriority.LOW,
-                    status = IssueStatus.OPEN
-                )
-            )
+            setBody(UpdateStatusRequest(status = IssueStatus.IN_PROGRESS))
         }
-        assertEquals(HttpStatusCode.Created, createResp.status)
-        val created = createResp.body<Issue>()
+        assertEquals(HttpStatusCode.OK, response.status)
+        val updated = response.body<Issue>()
+        assertEquals(IssueStatus.IN_PROGRESS, updated.status)
+    }
 
-        // 2. PATCH /issues/{id}/priority
-        val patchResp = client.patch("/issues/${created.id}/priority") {
+    @Test
+    fun `test update issue priority PATCH returns 200 OK`() = testApplication {
+        val (client, repo) = setupTestApp()
+        val created = repo.create(CreateIssueRequest(title = "Priority Bug", priority = IssuePriority.LOW))
+
+        val response = client.patch("/issues/${created.id}/priority") {
             contentType(ContentType.Application.Json)
             setBody(UpdatePriorityRequest(priority = IssuePriority.CRITICAL))
         }
-        assertEquals(HttpStatusCode.OK, patchResp.status)
-        val patched = patchResp.body<Issue>()
-        assertEquals(IssuePriority.CRITICAL, patched.priority)
-
-        // 3. POST /issues/{id}/duplicate
-        val dupResp = client.post("/issues/${created.id}/duplicate")
-        assertEquals(HttpStatusCode.Created, dupResp.status)
-        val duplicated = dupResp.body<Issue>()
-        assertEquals(2, duplicated.id)
-        assertEquals("Copy of Payment gateway error", duplicated.title)
-        assertEquals(IssuePriority.CRITICAL, duplicated.priority)
-
-        // Close issue 1
-        client.put("/issues/1/status") {
-            contentType(ContentType.Application.Json)
-            setBody(UpdateStatusRequest(status = IssueStatus.CLOSED))
-        }
-
-        // 4. GET /issues/stats
-        val statsResp = client.get("/issues/stats")
-        assertEquals(HttpStatusCode.OK, statsResp.status)
-        val stats = statsResp.body<IssueStatsResponse>()
-        assertEquals(2, stats.totalIssues)
-        assertEquals(1, stats.byStatus[IssueStatus.CLOSED])
-        assertEquals(1, stats.byStatus[IssueStatus.OPEN])
-
-        // 5. DELETE /issues/closed
-        val deleteClosedResp = client.delete("/issues/closed")
-        assertEquals(HttpStatusCode.OK, deleteClosedResp.status)
-        val bulkDelete = deleteClosedResp.body<BulkDeleteResponse>()
-        assertEquals(1, bulkDelete.deletedCount)
-
-        // Verify issue 1 is gone, issue 2 remains
-        val remaining = client.get("/issues").body<List<Issue>>()
-        assertEquals(1, remaining.size)
-        assertEquals(2, remaining[0].id)
+        assertEquals(HttpStatusCode.OK, response.status)
+        val updated = response.body<Issue>()
+        assertEquals(IssuePriority.CRITICAL, updated.priority)
     }
 
     @Test
-    fun `test error handling for invalid input and not found`() = testApplication {
-        application {
-            configureSerialization()
-            configureStatusPages()
-            configureRouting()
-        }
+    fun `test duplicate issue POST returns 201 Created`() = testApplication {
+        val (client, repo) = setupTestApp()
+        val created = repo.create(
+            CreateIssueRequest(
+                title = "Original Issue",
+                description = "Details",
+                priority = IssuePriority.HIGH,
+                status = IssueStatus.RESOLVED
+            )
+        )
 
-        val client = createClient {
-            install(ContentNegotiation) {
-                json()
-            }
-        }
+        val response = client.post("/issues/${created.id}/duplicate")
+        assertEquals(HttpStatusCode.Created, response.status)
+        val duplicated = response.body<Issue>()
+        assertEquals(2, duplicated.id)
+        assertEquals("Copy of Original Issue", duplicated.title)
+        assertEquals(IssueStatus.OPEN, duplicated.status)
+        assertEquals(IssuePriority.HIGH, duplicated.priority)
+    }
 
-        // Create with blank title
-        val blankTitleResp = client.post("/issues") {
+    @Test
+    fun `test filter issues by status and priority returns 200 OK`() = testApplication {
+        val (client, repo) = setupTestApp()
+        repo.create(CreateIssueRequest(title = "Bug 1", status = IssueStatus.OPEN, priority = IssuePriority.HIGH))
+        repo.create(CreateIssueRequest(title = "Bug 2", status = IssueStatus.CLOSED, priority = IssuePriority.HIGH))
+        repo.create(CreateIssueRequest(title = "Bug 3", status = IssueStatus.OPEN, priority = IssuePriority.LOW))
+
+        val response = client.get("/issues?status=OPEN&priority=HIGH")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val list = response.body<List<Issue>>()
+        assertEquals(1, list.size)
+        assertEquals("Bug 1", list[0].title)
+    }
+
+    @Test
+    fun `test get issue statistics GET stats returns 200 OK`() = testApplication {
+        val (client, repo) = setupTestApp()
+        repo.create(CreateIssueRequest(title = "Bug 1", status = IssueStatus.OPEN, priority = IssuePriority.HIGH))
+        repo.create(CreateIssueRequest(title = "Bug 2", status = IssueStatus.CLOSED, priority = IssuePriority.LOW))
+
+        val response = client.get("/issues/stats")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val stats = response.body<IssueStatsResponse>()
+        assertEquals(2, stats.totalIssues)
+        assertEquals(1, stats.byStatus[IssueStatus.OPEN])
+        assertEquals(1, stats.byStatus[IssueStatus.CLOSED])
+    }
+
+    @Test
+    fun `test bulk delete closed issues DELETE closed returns 200 OK`() = testApplication {
+        val (client, repo) = setupTestApp()
+        repo.create(CreateIssueRequest(title = "Open Bug", status = IssueStatus.OPEN))
+        repo.create(CreateIssueRequest(title = "Closed Bug 1", status = IssueStatus.CLOSED))
+        repo.create(CreateIssueRequest(title = "Closed Bug 2", status = IssueStatus.CLOSED))
+
+        val response = client.delete("/issues/closed")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val bulkResult = response.body<BulkDeleteResponse>()
+        assertEquals(2, bulkResult.deletedCount)
+        assertTrue(bulkResult.message.contains("Successfully deleted 2"))
+
+        val remaining = repo.getAll()
+        assertEquals(1, remaining.size)
+        assertEquals("Open Bug", remaining[0].title)
+    }
+
+    @Test
+    fun `test delete single issue by ID returns 204 No Content`() = testApplication {
+        val (client, repo) = setupTestApp()
+        val created = repo.create(CreateIssueRequest(title = "To be deleted"))
+
+        val response = client.delete("/issues/${created.id}")
+        assertEquals(HttpStatusCode.NoContent, response.status)
+        assertNull(repo.getById(created.id))
+    }
+
+    // ==========================================
+    // Negative Tests (Error Paths & Validations)
+    // ==========================================
+
+    @Test
+    fun `test create issue with blank title returns 400 Bad Request`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.post("/issues") {
             contentType(ContentType.Application.Json)
-            setBody(CreateIssueRequest(title = "   "))
+            setBody(CreateIssueRequest(title = "    "))
         }
-        assertEquals(HttpStatusCode.BadRequest, blankTitleResp.status)
-        val blankError = blankTitleResp.body<ErrorResponse>()
-        assertEquals("title must not be blank", blankError.error)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("title must not be blank", error.error)
+    }
 
-        // Get non-existent issue
-        val notFoundResp = client.get("/issues/999")
-        assertEquals(HttpStatusCode.NotFound, notFoundResp.status)
-        val notFoundError = notFoundResp.body<ErrorResponse>()
-        assertEquals("Issue with id 999 not found", notFoundError.error)
+    @Test
+    fun `test get issue by non-existent ID returns 404 Not Found`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.get("/issues/999")
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("Issue with id 999 not found", error.error)
+    }
 
-        // Invalid ID format
-        val invalidIdResp = client.get("/issues/abc")
-        assertEquals(HttpStatusCode.BadRequest, invalidIdResp.status)
-        val invalidIdError = invalidIdResp.body<ErrorResponse>()
-        assertTrue(invalidIdError.error.contains("Invalid issue id: 'abc'"))
+    @Test
+    fun `test get issue with non-numeric ID returns 400 Bad Request`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.get("/issues/abc")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val error = response.body<ErrorResponse>()
+        assertTrue(error.error.contains("Invalid issue id: 'abc'"))
+    }
 
-        // Invalid filter query parameter
-        val invalidFilterResp = client.get("/issues?status=UNKNOWN_STATUS")
-        assertEquals(HttpStatusCode.BadRequest, invalidFilterResp.status)
-        val invalidFilterError = invalidFilterResp.body<ErrorResponse>()
-        assertTrue(invalidFilterError.error.contains("Invalid status"))
+    @Test
+    fun `test get issue with negative ID returns 400 Bad Request`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.get("/issues/-5")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val error = response.body<ErrorResponse>()
+        assertTrue(error.error.contains("Invalid issue id: '-5'"))
+    }
+
+    @Test
+    fun `test update non-existent issue returns 404 Not Found`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.put("/issues/999") {
+            contentType(ContentType.Application.Json)
+            setBody(UpdateIssueRequest(title = "New Title"))
+        }
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("Issue with id 999 not found", error.error)
+    }
+
+    @Test
+    fun `test update issue with blank title returns 400 Bad Request`() = testApplication {
+        val (client, repo) = setupTestApp()
+        val created = repo.create(CreateIssueRequest(title = "Valid Title"))
+
+        val response = client.put("/issues/${created.id}") {
+            contentType(ContentType.Application.Json)
+            setBody(UpdateIssueRequest(title = "   "))
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("title must not be blank", error.error)
+    }
+
+    @Test
+    fun `test update status of non-existent issue returns 404 Not Found`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.put("/issues/999/status") {
+            contentType(ContentType.Application.Json)
+            setBody(UpdateStatusRequest(status = IssueStatus.CLOSED))
+        }
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("Issue with id 999 not found", error.error)
+    }
+
+    @Test
+    fun `test update priority of non-existent issue returns 404 Not Found`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.patch("/issues/999/priority") {
+            contentType(ContentType.Application.Json)
+            setBody(UpdatePriorityRequest(priority = IssuePriority.HIGH))
+        }
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("Issue with id 999 not found", error.error)
+    }
+
+    @Test
+    fun `test duplicate non-existent issue returns 404 Not Found`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.post("/issues/999/duplicate")
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("Issue with id 999 not found", error.error)
+    }
+
+    @Test
+    fun `test filter issues with invalid status enum returns 400 Bad Request`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.get("/issues?status=INVALID_STATUS")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val error = response.body<ErrorResponse>()
+        assertTrue(error.error.contains("Invalid status: 'INVALID_STATUS'"))
+    }
+
+    @Test
+    fun `test filter issues with invalid priority enum returns 400 Bad Request`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.get("/issues?priority=UNKNOWN_PRIORITY")
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val error = response.body<ErrorResponse>()
+        assertTrue(error.error.contains("Invalid priority: 'UNKNOWN_PRIORITY'"))
+    }
+
+    @Test
+    fun `test delete non-existent issue returns 404 Not Found`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.delete("/issues/999")
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        val error = response.body<ErrorResponse>()
+        assertEquals("Issue with id 999 not found", error.error)
+    }
+
+    @Test
+    fun `test malformed JSON body returns 400 Bad Request`() = testApplication {
+        val (client, _) = setupTestApp()
+        val response = client.post("/issues") {
+            contentType(ContentType.Application.Json)
+            setBody("{ \"invalid_json\": ")
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val error = response.body<ErrorResponse>()
+        assertTrue(error.error.contains("Invalid request body"))
     }
 }

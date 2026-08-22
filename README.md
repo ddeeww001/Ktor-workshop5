@@ -324,9 +324,9 @@ curl -X DELETE http://localhost:8080/issues/1
 
 ## 🧪 Test Suite Summary
 
-The project includes **34 automated tests** with 100% pass rate:
+The project includes **57 automated tests** with 100% pass rate:
 
-1. **Repository Layer Unit Tests** (`src/test/kotlin/repository/IssueRepositoryTest.kt`): 12 tests.
+1. **Repository Layer Unit Tests** (`src/test/kotlin/repository/IssueRepositoryTest.kt`): 13 tests.
    - Incremental ID generation and timestamp assignment.
    - Retrieval by ID (existing and non-existing).
    - Fetching all issues sorted by ID.
@@ -336,7 +336,7 @@ The project includes **34 automated tests** with 100% pass rate:
    - Issue statistics aggregation.
    - Bulk deletion of closed issues.
    - Deletion by ID and repository clearing.
-2. **Service Layer Unit Tests** (`src/test/kotlin/service/IssueServiceTest.kt`): 18 tests.
+2. **Service Layer Unit Tests** (`src/test/kotlin/service/IssueServiceTest.kt`): 19 tests.
    - Business validation (rejecting blank titles with `IllegalArgumentException`).
    - Title trimming and default field assignments.
    - Priority update and validation.
@@ -345,15 +345,15 @@ The project includes **34 automated tests** with 100% pass rate:
    - Bulk deletion response generation.
    - Non-existent ID handling throwing `NoSuchElementException`.
    - Invalid ID validation (non-positive integers).
-3. **HTTP Integration Tests** (`src/test/kotlin/ServerTest.kt`): 4 test suites.
+3. **HTTP Integration Tests** (`src/test/kotlin/ServerTest.kt`): 25 integration tests.
    - Root endpoint verification (`GET /`).
-   - Complete CRUD lifecycle over HTTP using `testApplication` and Ktor Client.
-   - Verification of additional endpoints (`PATCH` priority, `GET` stats, `POST` duplicate, `DELETE` closed).
-   - Status code verifications (`200`, `201`, `204`, `400`, `404`).
+   - Positive/Happy Path tests for all 10 endpoints (`POST`, `GET`, `PUT`, `PATCH`, `DELETE`).
+   - Negative/Error handling tests verifying HTTP `400 Bad Request` (blank title, non-numeric ID, negative ID, invalid enum queries, malformed JSON).
+   - Negative/Error handling tests verifying HTTP `404 Not Found` (non-existent IDs across GET, PUT, PATCH, POST duplicate, DELETE).
    - Standardized error envelope verification.
 
 ```bash
-# Execute test suite
+# Execute test suite (prints every test case name and result)
 ./gradlew test
 ```
 
